@@ -32,14 +32,14 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatTableModule } from '@angular/material/table';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 import { JsonFormsAngularService, JsonFormsModule } from '@jsonforms/angular';
-import { ControlElement } from '@jsonforms/core';
+import { ControlElement, Id, updateI18n } from '@jsonforms/core';
 import { TextControlRenderer, TextControlRendererTester } from '../src';
 import {
   GetProps,
   TableRenderer,
   TableRendererTester,
 } from '../src/library/other/table.renderer';
-import { setupMockStore } from './common';
+import { getJsonFormsService, setupMockStore } from './common';
 import { createTesterContext } from './util';
 import { MatTooltipModule } from '@angular/material/tooltip';
 
@@ -207,6 +207,115 @@ describe('Table', () => {
       expect(fixture.nativeElement.querySelectorAll('td').length).toBe(6);
     });
   }));
+
+  it('renders one array description separately from item hints', () => {
+    setupMockStore(fixture, {
+      uischema: uischema1,
+      schema: {
+        ...schema_simple1,
+        description: 'List all contacts.',
+        items: { type: 'string', description: 'Enter one contact.' },
+      },
+      data: ['Alice', 'Bob'],
+      renderers,
+    });
+    fixture.detectChanges();
+
+    const host: HTMLElement = fixture.nativeElement;
+    const descriptions = host.querySelectorAll('.table-container > p');
+    expect(descriptions.length).toBe(1);
+    expect(descriptions[0].textContent.trim()).toBe('List all contacts.');
+    expect(host.querySelector('table').getAttribute('aria-describedby')).toBe(
+      descriptions[0].id
+    );
+    host.querySelector('input').dispatchEvent(new Event('focus'));
+    fixture.detectChanges();
+    expect(host.querySelector('mat-hint').textContent.trim()).toBe(
+      'Enter one contact.'
+    );
+  });
+
+  it('renders the translated description even when the array is empty', () => {
+    setupMockStore(fixture, {
+      uischema: uischema2,
+      schema: {
+        type: 'object',
+        properties: {
+          my: { ...schema_simple1, description: 'List all contacts.' },
+        },
+      },
+      data: { my: [] },
+      renderers,
+    });
+    getJsonFormsService(component).updateI18n(
+      updateI18n(
+        'de',
+        (key, fallback) =>
+          key === 'my.description' ? 'Alle Kontakte.' : fallback,
+        undefined
+      )
+    );
+    fixture.detectChanges();
+
+    const host: HTMLElement = fixture.nativeElement;
+    expect(host.querySelector('.table-container > p').textContent.trim()).toBe(
+      'Alle Kontakte.'
+    );
+    expect(host.querySelector('table').getAttribute('aria-describedby')).toBe(
+      host.querySelector('.table-container > p').id
+    );
+    expect(host.querySelectorAll('tbody tr').length).toBe(0);
+  });
+
+  [undefined, ''].forEach((description) => {
+    it(`omits the description when it is ${JSON.stringify(
+      description
+    )}`, () => {
+      setupMockStore(fixture, {
+        uischema: uischema1,
+        schema: { ...schema_simple1, description },
+        data: ['Alice'],
+        renderers,
+      });
+      fixture.detectChanges();
+
+      const host: HTMLElement = fixture.nativeElement;
+      expect(host.querySelector('.table-container > p')).toBeNull();
+      expect(host.querySelector('table').hasAttribute('aria-describedby')).toBe(
+        false
+      );
+    });
+  });
+
+  it('keeps description IDs separate for tables with the same scope and releases them on destroy', () => {
+    const second = TestBed.createComponent(TableRenderer);
+    const descriptionIds = [fixture, second].map((tableFixture) => {
+      setupMockStore(tableFixture, {
+        uischema: uischema1,
+        schema: { ...schema_simple1, description: 'List all contacts.' },
+        data: [],
+        renderers,
+      });
+      tableFixture.detectChanges();
+      const host: HTMLElement = tableFixture.nativeElement;
+      const id = host.querySelector('p').id;
+      expect(id).toBeTruthy();
+      expect(host.querySelector('table').getAttribute('aria-describedby')).toBe(
+        id
+      );
+      return id;
+    });
+    expect(descriptionIds[0]).not.toBe(descriptionIds[1]);
+
+    const removeId = spyOn(Id, 'removeId').and.callThrough();
+    fixture.destroy();
+    expect(removeId).toHaveBeenCalledWith(descriptionIds[0]);
+    expect(removeId).not.toHaveBeenCalledWith(descriptionIds[1]);
+    second.detectChanges();
+    expect(second.nativeElement.querySelector('p').id).toBe(descriptionIds[1]);
+    second.destroy();
+    expect(removeId).toHaveBeenCalledWith(descriptionIds[1]);
+  });
 
   it('renders simple array on root', waitForAsync(() => {
     setupMockStore(fixture, {

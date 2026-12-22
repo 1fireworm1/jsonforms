@@ -37,6 +37,7 @@ import {
   createDefaultValue,
   deriveTypes,
   encode,
+  Id,
   isObjectArrayControl,
   isPrimitiveArrayControl,
   JsonSchema,
@@ -78,8 +79,10 @@ export class GetProps implements PipeTransform {
   selector: 'TableRenderer',
   template: `
     <div class="table-container">
+      <p *ngIf="description" [id]="descriptionId">{{ description }}</p>
       <table
         mat-table
+        [attr.aria-describedby]="description ? descriptionId : null"
         [dataSource]="data"
         class="mat-elevation-z8"
         [trackBy]="trackElement"
@@ -185,6 +188,7 @@ export class GetProps implements PipeTransform {
   ],
 })
 export class TableRenderer extends JsonFormsArrayControl implements OnInit {
+  readonly descriptionId = Id.createId('jsonforms-array-description');
   detailUiSchema: UISchemaElement;
   displayedColumns: string[];
   items: ColumnDescription[];
@@ -235,6 +239,11 @@ export class TableRenderer extends JsonFormsArrayControl implements OnInit {
     this.moveItemUp = moveUp;
     this.moveItemDown = moveDown;
     this.removeItems = removeItems;
+  }
+
+  ngOnDestroy() {
+    Id.removeId(this.descriptionId);
+    super.ngOnDestroy();
   }
 
   generateCells = (
